@@ -1,0 +1,24 @@
+# Virtual environment
+myvenv/
+venv/
+.venv/
+
+# Raw data (too large for GitHub — download from Kaggle)
+data/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Plotly HTML exports (large files)
+charts/
