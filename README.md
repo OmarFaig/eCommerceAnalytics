@@ -9,7 +9,7 @@
 
 ---
 
-## 📸 Dashboard Preview
+## 📸 Dashboard Preview - Streamlit app -> https://ecommerceanalytics-fmxbstdwrxkesvrzmc8u2b.streamlit.app/
 
 The dashboard ships with **7 fully interactive pages**:
 
