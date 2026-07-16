@@ -144,7 +144,19 @@ def load_data():
     return master, delivered, rfm, cohort_pct
 
 
+@st.cache_data
+def load_forecast():
+    import json
+    fc_results = pd.read_parquet("processed/forecast_results.parquet")
+    fc_history = pd.read_parquet("processed/forecast_history.parquet")
+    fc_shap = pd.read_parquet("processed/forecast_shap_importance.parquet")
+    with open("processed/forecast_metrics.json") as f:
+        fc_metrics = json.load(f)
+    return fc_results, fc_history, fc_shap, fc_metrics
+
+
 master, delivered, rfm, cohort_pct = load_data()
+fc_results, fc_history, fc_shap, fc_metrics = load_forecast()
 
 # ── Pre-computed aggregates ────────────────────────────────────────────────────
 total_revenue  = master["gross_revenue"].sum()
@@ -232,7 +244,7 @@ with st.sidebar:
         "Navigate",
         ["📊 Overview", "📈 Revenue & Trends", "📦 Product Categories",
          "🚚 Delivery Performance", "🗺️ Geographic Analysis",
-         "🎯 RFM Segmentation", "🔄 Cohort Analysis"],
+         "🎯 RFM Segmentation", "🔄 Cohort Analysis", "🔮 Revenue Forecasting"],
         label_visibility="collapsed",
     )
     st.markdown("---")
@@ -242,7 +254,8 @@ with st.sidebar:
     Olist Brazilian E-Commerce<br>
     99k orders · 2016 – 2018<br><br>
     <b style='color:#9ca3af'>Built with</b><br>
-    Python · Pandas · Plotly<br>Streamlit
+    Python · Pandas · Plotly<br>Streamlit<br>
+    PyTorch · Darts · Scikit-learn · SHAP
     </div>
     """, unsafe_allow_html=True)
 
@@ -826,3 +839,125 @@ elif page == "🔄 Cohort Analysis":
         insight("💡 <strong>Bright spot:</strong> The 2017-01 cohort (Jan 2017) shows stronger Month 1 "
                 "retention than later cohorts — worth investigating what drove that behaviour "
                 "(promotional timing, category mix, UX changes).")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 8 — REVENUE FORECASTING
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "🔮 Revenue Forecasting":
+    st.title("🔮 Daily Revenue Forecasting")
+    st.markdown(
+        "<span style='color:#9ca3af; font-size:0.9rem'>"
+        "Deep learning (LSTM/GRU via PyTorch + Darts) vs. a scikit-learn gradient-boosting baseline, "
+        "evaluated on a 28-day held-out window · see <code>time_series_forecasting.ipynb</code> for the full pipeline"
+        "</span>", unsafe_allow_html=True
+    )
+    st.markdown("")
+
+    model_labels = {
+        "gbr_pred": "GradientBoosting (scikit-learn)",
+        "lstm_pred": "LSTM (PyTorch / Darts)",
+        "gru_pred": "GRU (PyTorch / Darts)",
+    }
+    model_colors = {"gbr_pred": TEAL, "lstm_pred": PURPLE, "gru_pred": ORANGE}
+
+    metric_cols = st.columns(len(fc_metrics))
+    best_model = min(fc_metrics, key=lambda k: fc_metrics[k]["mape"])
+    for col, (name, vals) in zip(metric_cols, fc_metrics.items()):
+        col.metric(
+            name,
+            f"MAPE {vals['mape']:.1f}%",
+            f"RMSE R$ {vals['rmse']:,.0f}",
+            delta_color="off",
+        )
+
+    st.markdown("")
+    section("Actual vs. Forecast — Last 28 Days (Held-out Test Window)")
+    history_recent = fc_history[fc_history["date"] >= fc_history["date"].max() - pd.Timedelta(days=90)]
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=history_recent["date"], y=history_recent["revenue"],
+        line=dict(color=GRID, width=1.5), name="History (pre-test)",
+    ))
+    fig.add_trace(go.Scatter(
+        x=fc_results["date"], y=fc_results["actual"],
+        line=dict(color=TEXT, width=2.5), mode="lines+markers",
+        marker=dict(size=5), name="Actual",
+    ))
+    for col_name, label in model_labels.items():
+        fig.add_trace(go.Scatter(
+            x=fc_results["date"], y=fc_results[col_name],
+            line=dict(color=model_colors[col_name], width=2, dash="dash"),
+            mode="lines+markers", marker=dict(size=4), name=label,
+        ))
+    fig.update_layout(**PLOTLY_LAYOUT, height=420)
+    fig.update_layout(legend=dict(orientation="h", y=1.15, bgcolor="rgba(0,0,0,0)"))
+    fig.update_yaxes(title_text="Revenue (R$)", gridcolor=GRID)
+    st.plotly_chart(fig, use_container_width=True)
+
+    insight(
+        f"📌 <strong>{model_labels[best_model].split(' (')[0]}</strong> had the lowest error on this "
+        f"held-out window ({fc_metrics[best_model]['mape']:.1f}% MAPE). On a series this short "
+        "(~600 daily points, high day-to-day variance), classical gradient boosting on lag/calendar "
+        "features is a genuinely strong baseline — the LSTM/GRU models are architecturally suited to "
+        "scaling this to multi-series forecasting (e.g. per-category or per-state revenue) without "
+        "re-engineering features per series."
+    )
+
+    col1, col2 = st.columns([1, 1])
+
+    with col1:
+        section("SHAP Feature Importance (Baseline Model)")
+        shap_plot = fc_shap.sort_values("mean_abs_shap")
+        fig_shap = px.bar(
+            shap_plot, x="mean_abs_shap", y="feature",
+            orientation="h",
+            labels={"mean_abs_shap": "Mean |SHAP value| (R$)", "feature": ""},
+            color="mean_abs_shap",
+            color_continuous_scale=[[0, "#2e3250"], [1, TEAL]],
+        )
+        fig_shap.update_layout(**PLOTLY_LAYOUT, height=360, coloraxis_showscale=False)
+        fig_shap.update_traces(marker_line_width=0)
+        st.plotly_chart(fig_shap, use_container_width=True)
+        insight("🔎 <strong>7-day rolling mean</strong> and <strong>yesterday's revenue</strong> are the "
+                "dominant drivers — confirming strong short-term autocorrelation in daily order volume.")
+
+    with col2:
+        section("Model Comparison — RMSE & MAPE")
+        cmp_df = pd.DataFrame(fc_metrics).T.reset_index().rename(columns={"index": "model"})
+        fig_cmp = make_subplots(specs=[[{"secondary_y": True}]])
+        fig_cmp.add_trace(
+            go.Bar(x=cmp_df["model"], y=cmp_df["rmse"], name="RMSE (R$)",
+                   marker_color=INDIGO, opacity=0.85),
+            secondary_y=False,
+        )
+        fig_cmp.add_trace(
+            go.Scatter(x=cmp_df["model"], y=cmp_df["mape"], name="MAPE (%)",
+                       line=dict(color=ORANGE, width=2.5), mode="lines+markers",
+                       marker=dict(size=9)),
+            secondary_y=True,
+        )
+        fig_cmp.update_layout(**PLOTLY_LAYOUT, height=360)
+        fig_cmp.update_layout(legend=dict(orientation="h", y=1.15, bgcolor="rgba(0,0,0,0)"))
+        fig_cmp.update_yaxes(title_text="RMSE (R$)", secondary_y=False, gridcolor=GRID)
+        fig_cmp.update_yaxes(title_text="MAPE (%)", secondary_y=True, gridcolor=GRID, showgrid=False)
+        fig_cmp.update_xaxes(tickangle=-15)
+        st.plotly_chart(fig_cmp, use_container_width=True)
+        insight("⚖️ <strong>Trade-off:</strong> the RNN models trail the baseline on this single series, "
+                "but require no manual feature engineering and generalise directly to forecasting "
+                "many series in parallel (e.g. one model per product category or state).")
+
+    st.markdown("")
+    section("Methodology")
+    st.markdown(
+        "<div class='insight-box' style='line-height:1.9'>"
+        "1. Aggregate order-level data into a daily revenue series (Sept 2016 – Aug 2018, trimmed to the dense window).<br>"
+        "2. Hold out the last 28 days as a test set.<br>"
+        "3. <strong>Baseline</strong>: scikit-learn <code>GradientBoostingRegressor</code> on lag (1–28 days) and calendar features.<br>"
+        "4. <strong>Deep learning</strong>: Darts <code>RNNModel</code> (PyTorch backend) trained as both LSTM and GRU on the scaled series.<br>"
+        "5. <strong>Explainability</strong>: SHAP <code>TreeExplainer</code> on the baseline model's feature contributions.<br>"
+        "6. Evaluate all three on RMSE and MAPE over the held-out window.<br>"
+        "Full code: <code>time_series_forecasting.ipynb</code>."
+        "</div>", unsafe_allow_html=True
+    )

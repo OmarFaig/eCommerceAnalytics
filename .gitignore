@@ -1,7 +1,9 @@
 # Virtual environment
 myvenv/
 venv/
+env/
 .venv/
+.venv_check/
 
 # Raw data (too large for GitHub — download from Kaggle)
 data/
@@ -11,6 +13,13 @@ __pycache__/
 *.pyc
 *.pyo
 .ipynb_checkpoints/
+
+# Training artifacts (PyTorch / Darts / PyTorch Lightning)
+lightning_logs/
+darts_logs/
+*.ckpt
+*.pt
+*.pth
 
 # IDE
 .vscode/

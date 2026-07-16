@@ -6,12 +6,15 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.55-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![Plotly](https://img.shields.io/badge/Plotly-Interactive-3F4F75?logo=plotly&logoColor=white)](https://plotly.com)
 [![Pandas](https://img.shields.io/badge/Pandas-Data%20Wrangling-150458?logo=pandas&logoColor=white)](https://pandas.pydata.org)
+[![PyTorch](https://img.shields.io/badge/PyTorch-Deep%20Learning-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org)
+[![Darts](https://img.shields.io/badge/Darts-Time%20Series-3776AB)](https://unit8co.github.io/darts/)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-Baseline%20Model-F7931E?logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
 
 ---
 
 ## 📸 Dashboard Preview - Streamlit app -> https://ecommerceanalytics-fmxbstdwrxkesvrzmc8u2b.streamlit.app/
 
-The dashboard ships with **7 fully interactive pages**:
+The dashboard ships with **8 fully interactive pages**:
 
 | Page | What you'll find |
 |------|-----------------|
@@ -22,6 +25,7 @@ The dashboard ships with **7 fully interactive pages**:
 | 🗺️ Geographic Analysis | State-level revenue bar chart, share pie, sortable data table |
 | 🎯 RFM Segmentation | Customer scatter map, treemap, segment deep-dive table |
 | 🔄 Cohort Analysis | Retention heatmap, average retention curve |
+| 🔮 Revenue Forecasting | LSTM/GRU (PyTorch + Darts) vs. gradient-boosting baseline, SHAP feature importance |
 
 ### Revenue & Order Growth
 ![Revenue Trend](screenshots/01_revenue_trend.png)
@@ -64,11 +68,16 @@ eCommerceAnalytics/
 ├── processed/                    # Pre-computed Parquet files (output of notebooks)
 │   ├── master.parquet            # 99,441 orders — all tables joined + features
 │   ├── delivered.parquet         # 96,478 delivered orders only
-│   └── rfm.parquet               # 93,358 customers with RFM scores & segments
+│   ├── rfm.parquet               # 93,358 customers with RFM scores & segments
+│   ├── forecast_history.parquet         # Daily revenue series used for forecasting
+│   ├── forecast_results.parquet         # Actual vs. LSTM/GRU/GBR predictions (test window)
+│   ├── forecast_shap_importance.parquet # SHAP feature importances (baseline model)
+│   └── forecast_metrics.json            # RMSE / MAPE per model
 │
 ├── data_setup.ipynb              # ETL: load, clean, join, feature engineer
 ├── eda.ipynb                     # Exploratory data analysis
 ├── RFM_seg_coh.ipynb             # RFM scoring, segmentation & cohort analysis
+├── time_series_forecasting.ipynb # Daily revenue forecasting: LSTM/GRU (PyTorch+Darts) vs. GBR baseline, SHAP
 │
 └── myvenv/                       # Python virtual environment
 ```
@@ -114,6 +123,9 @@ Only **7% of customers** qualify as Champions, yet they generate **13% of revenu
 ### 6. Optimal Engagement Window
 Peak purchasing occurs **Monday–Tuesday at 20:00–21:00 local time**. Email and push campaigns timed to this window will see higher conversion rates.
 
+### 7. Classical Baselines Can Beat Deep Learning on Short Series
+On the daily revenue series (~600 points), a scikit-learn `GradientBoostingRegressor` on lag/calendar features **outperformed LSTM and GRU models** on held-out MAPE. The RNN architectures remain valuable for scaling to multi-series forecasting (e.g. per-category, per-state) without per-series feature engineering — see [Revenue Forecasting](#revenue-forecasting) below.
+
 ---
 
 ## 🏗️ Technical Approach
@@ -137,6 +149,13 @@ Peak purchasing occurs **Monday–Tuesday at 20:00–21:00 local time**. Email a
 - Classified customers into **8 actionable segments** using RFM thresholds
 - Built **23 × 20 cohort retention matrix** with month-over-month retention rates
 
+### Revenue Forecasting (`time_series_forecasting.ipynb`)
+- Aggregated order-level data into a daily revenue series and held out the last 28 days as a test set
+- **Baseline**: scikit-learn `GradientBoostingRegressor` on lag (1–28 day) and calendar features
+- **Deep learning**: Darts `RNNModel` (PyTorch backend) trained as both **LSTM** and **GRU** on the scaled series
+- **Explainability**: SHAP `TreeExplainer` on the baseline model's feature contributions
+- Evaluated all models on RMSE and MAPE; results and SHAP values exported to `processed/` for the dashboard
+
 ---
 
 ## 🚀 Getting Started
@@ -157,16 +176,20 @@ python -m venv myvenv
 source myvenv/bin/activate        # macOS/Linux
 myvenv\Scripts\activate           # Windows
 
-# Install dependencies
+# Install dependencies (dashboard only — Parquet outputs already included)
 pip install -r requirements.txt
+
+# Optional: install ML/DL dependencies to re-run the forecasting notebook
+pip install -r requirements-ml.txt
 ```
 
 ### Run the Notebooks (optional — Parquet files already included)
 
 ```bash
-jupyter notebook data_setup.ipynb     # Step 1 — ETL
-jupyter notebook eda.ipynb            # Step 2 — EDA
-jupyter notebook RFM_seg_coh.ipynb    # Step 3 — Segmentation
+jupyter notebook data_setup.ipynb              # Step 1 — ETL
+jupyter notebook eda.ipynb                     # Step 2 — EDA
+jupyter notebook RFM_seg_coh.ipynb             # Step 3 — Segmentation
+jupyter notebook time_series_forecasting.ipynb # Step 4 — Forecasting (requires requirements-ml.txt)
 ```
 
 ### Launch the Dashboard
@@ -181,6 +204,8 @@ Then open [http://localhost:8501](http://localhost:8501) in your browser.
 
 ## 📦 Dependencies
 
+**Dashboard** (`requirements.txt`):
+
 ```
 pandas
 numpy
@@ -188,6 +213,15 @@ plotly
 streamlit
 pyarrow          # Parquet I/O
 jupyter
+```
+
+**Forecasting notebook** (`requirements-ml.txt`, only needed to re-run `time_series_forecasting.ipynb` — the dashboard reads pre-computed results and doesn't need these):
+
+```
+torch            # LSTM/GRU backend (via Darts)
+darts            # RNNModel time-series forecasting
+scikit-learn     # GradientBoosting baseline
+shap             # Model explainability
 ```
 
 ---
@@ -199,6 +233,7 @@ This project was built as a **data analytics portfolio piece** to demonstrate:
 - **Data Engineering** — joining and cleaning multi-table relational datasets at scale
 - **Exploratory Analysis** — deriving business insights from raw transactional data
 - **Customer Analytics** — RFM segmentation and cohort retention modelling
+- **Time Series Forecasting** — LSTM/GRU (PyTorch, Darts) vs. gradient-boosting baselines, with SHAP-based explainability
 - **Data Visualisation** — interactive Plotly charts with a production-quality Streamlit UI
 - **Storytelling** — translating analysis into prioritised, actionable business recommendations
 

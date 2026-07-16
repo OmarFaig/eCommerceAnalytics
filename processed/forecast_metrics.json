@@ -1,0 +1,14 @@
+{
+  "GradientBoosting (scikit-learn)": {
+    "rmse": 6128.906915222288,
+    "mape": 13.34419974606827
+  },
+  "LSTM (PyTorch / Darts)": {
+    "rmse": 9367.15296787378,
+    "mape": 20.278081771856836
+  },
+  "GRU (PyTorch / Darts)": {
+    "rmse": 9071.257067478902,
+    "mape": 19.775571742208427
+  }
+}
